@@ -1,10 +1,8 @@
 import logging
 from abc import ABC, abstractmethod
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
 
 # Setup logging configuration
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -32,7 +30,8 @@ class ZScoreOutlierDetection(OutlierDetectionStrategy):
 
     def detect_outliers(self, df: pd.DataFrame) -> pd.DataFrame:
         logging.info("Detecting outliers using the Z-score method.")
-        z_scores = np.abs((df - df.mean()) / df.std())
+        std = df.std().replace(0, np.nan)
+        z_scores = np.abs((df - df.mean()) / std)
         outliers = z_scores > self.threshold
         logging.info(f"Outliers detected with Z-score threshold: {self.threshold}.")
         return outliers
@@ -79,6 +78,9 @@ class OutlierDetector:
         return df_cleaned
 
     def visualize_outliers(self, df: pd.DataFrame, features: list):
+        import matplotlib.pyplot as plt
+        import seaborn as sns
+
         logging.info(f"Visualizing outliers for features: {features}")
         for feature in features:
             plt.figure(figsize=(10, 6))

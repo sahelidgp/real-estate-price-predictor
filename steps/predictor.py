@@ -76,11 +76,7 @@ def predictor(
     # Convert the data into a DataFrame with the correct columns
     df = pd.DataFrame(data["data"], columns=expected_columns)
 
-    # Convert DataFrame to JSON list for prediction
-    json_list = json.loads(json.dumps(list(df.T.to_dict().values())))
-    data_array = np.array(json_list)
-
     # Run the prediction
-    prediction = service.predict(data_array)
+    prediction = service.predict(df)
 
     return prediction

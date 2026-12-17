@@ -14,6 +14,7 @@ from zenml.client import Client
 
 # Get the active experiment tracker from ZenML
 experiment_tracker = Client().active_stack.experiment_tracker
+experiment_tracker_name = experiment_tracker.name if experiment_tracker else None
 from zenml import Model
 
 model = Model(
@@ -24,7 +25,7 @@ model = Model(
 )
 
 
-@step(enable_cache=False, experiment_tracker=experiment_tracker.name, model=model)
+@step(enable_cache=False, experiment_tracker=experiment_tracker_name, model=model)
 def model_building_step(
     X_train: pd.DataFrame, y_train: pd.Series
 ) -> Annotated[Pipeline, ArtifactConfig(name="sklearn_pipeline", is_model_artifact=True)]:
@@ -45,8 +46,8 @@ def model_building_step(
         raise TypeError("y_train must be a pandas Series.")
 
     # Identify categorical and numerical columns
-    categorical_cols = X_train.select_dtypes(include=["object", "category"]).columns
-    numerical_cols = X_train.select_dtypes(exclude=["object", "category"]).columns
+    categorical_cols = X_train.select_dtypes(exclude="number").columns
+    numerical_cols = X_train.select_dtypes(include="number").columns
 
     logging.info(f"Categorical columns: {categorical_cols.tolist()}")
     logging.info(f"Numerical columns: {numerical_cols.tolist()}")
@@ -84,13 +85,12 @@ def model_building_step(
         logging.info("Model training completed.")
 
         # Log the columns that the model expects
-        onehot_encoder = (
-            pipeline.named_steps["preprocessor"].transformers_[1][1].named_steps["onehot"]
-        )
-        onehot_encoder.fit(X_train[categorical_cols])
-        expected_columns = numerical_cols.tolist() + list(
-            onehot_encoder.get_feature_names_out(categorical_cols)
-        )
+        expected_columns = numerical_cols.tolist()
+        if len(categorical_cols) > 0:
+            onehot_encoder = (
+                pipeline.named_steps["preprocessor"].named_transformers_["cat"].named_steps["onehot"]
+            )
+            expected_columns += list(onehot_encoder.get_feature_names_out(categorical_cols))
         logging.info(f"Model expects the following columns: {expected_columns}")
 
     except Exception as e:

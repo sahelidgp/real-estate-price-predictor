@@ -76,3 +76,7 @@ def run_main(stop_service: bool):
             service[0].stop(timeout=10)
     else:
         print("❌ Error: No service found.")
+
+
+if __name__ == "__main__":
+    run_main()

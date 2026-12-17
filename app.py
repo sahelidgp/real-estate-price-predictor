@@ -107,9 +107,10 @@ with st.sidebar:
 @st.cache_resource
 def load_model():
     """LOAD your existing trained model - NO training, NO retraining"""
-    
-    if os.path.exists('trained_model.pkl'):
-        with open('trained_model.pkl', 'rb') as f:
+    model_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'trained_model.pkl')
+
+    if os.path.exists(model_path):
+        with open(model_path, 'rb') as f:
             model = pickle.load(f)
         return model, True
     else:
@@ -222,14 +223,17 @@ if predict_button and model_exists:
         
         # Display prediction in fancy box
         st.markdown("---")
-        st.markdown('<div class="prediction-box">', unsafe_allow_html=True)
-        st.markdown('<p class="prediction-label">🏠 Estimated Market Price</p>', unsafe_allow_html=True)
-        st.markdown(f'<p class="prediction-price">₹{prediction:,.2f}</p>', unsafe_allow_html=True)
-        
-        # Add per sq ft price
         price_per_sqft = prediction / area
-        st.markdown(f'<p style="color: #E0E7FF; text-align: center;">≈ ₹{price_per_sqft:,.0f} per sq ft</p>', unsafe_allow_html=True)
-        st.markdown('</div>', unsafe_allow_html=True)
+        st.markdown(
+            f"""
+            <div class="prediction-box">
+                <p class="prediction-label">🏠 Estimated Market Price</p>
+                <p class="prediction-price">₹{prediction:,.2f}</p>
+                <p style="color: #E0E7FF; text-align: center; margin-bottom: 0;">≈ ₹{price_per_sqft:,.0f} per sq ft</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         
         # ============================================
         # PRICE BREAKDOWN (ADVANCED FEATURE)
@@ -299,10 +303,11 @@ if predict_button and model_exists:
             
             # Show percentage difference
             base_price = comp_df[comp_df['Location'] == 'Suburb']['Price'].values[0]
-            for loc in ['Downtown', 'Prime Area']:
-                loc_price = comp_df[comp_df['Location'] == loc]['Price'].values[0]
-                diff_percent = ((loc_price - base_price) / base_price) * 100
-                st.caption(f"📍 {loc}: +{diff_percent:.0f}% vs Suburb")
+            if base_price != 0:
+                for loc in ['Downtown', 'Prime Area']:
+                    loc_price = comp_df[comp_df['Location'] == loc]['Price'].values[0]
+                    diff_percent = ((loc_price - base_price) / base_price) * 100
+                    st.caption(f"📍 {loc}: {diff_percent:+.0f}% vs Suburb")
         
         # ============================================
         # FEATURE IMPORTANCE (ADVANCED FEATURE)
@@ -339,8 +344,13 @@ if predict_button and model_exists:
 # FOOTER
 # ============================================
 st.markdown("---")
-st.markdown('<div class="footer">', unsafe_allow_html=True)
-st.markdown("🏠 **Real Estate Price Predictor** | Built with Streamlit & Random Forest")
-st.markdown(f"📅 {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-st.markdown("💡 *Powered by your ZenML trained model*")
-st.markdown('</div>', unsafe_allow_html=True)
+st.markdown(
+    f"""
+    <div class="footer">
+        <p>🏠 <strong>Real Estate Price Predictor</strong> | Built with Streamlit &amp; Random Forest</p>
+        <p>📅 {datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
+        <p>💡 <em>Powered by your ZenML trained model</em></p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)

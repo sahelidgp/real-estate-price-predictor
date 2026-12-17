@@ -17,7 +17,9 @@ class DataIngestor(ABC):
 class ZipDataIngestor(DataIngestor):
     def ingest(self, file_path: str) -> pd.DataFrame:
         """Extracts a .zip file and returns the content as a pandas DataFrame."""
-        # Ensure the file is a .zip
+        # Ensure the file exists and is a .zip
+        if not os.path.exists(file_path):
+            raise FileNotFoundError(f"ZIP file not found: {file_path}")
         if not file_path.endswith(".zip"):
             raise ValueError("The provided file is not a .zip file.")
 

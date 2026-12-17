@@ -8,7 +8,7 @@ from steps.predictor import predictor
 from zenml import pipeline
 from zenml.integrations.mlflow.steps import mlflow_model_deployer_step
 
-requirements_file = os.path.join(os.path.dirname(__file__), "requirements.txt")
+requirements_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), "requirements.txt")
 
 
 @pipeline

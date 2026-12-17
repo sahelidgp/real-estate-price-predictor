@@ -1,3 +1,5 @@
+import os
+
 from steps.data_ingestion_step import data_ingestion_step
 from steps.data_splitter_step import data_splitter_step
 from steps.feature_engineering_step import feature_engineering_step
@@ -18,9 +20,10 @@ def ml_pipeline():
     """Define an end-to-end machine learning pipeline."""
 
     # Data Ingestion Step
-    raw_data = data_ingestion_step(
-        file_path=r"C:\Users\Saheli Mahanty\Downloads\prices-predictor-system\prices-predictor-system\data\archive.zip"
+    data_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "archive.zip"
     )
+    raw_data = data_ingestion_step(file_path=data_path)
 
     # Handling Missing Values Step
     filled_data = handle_missing_values_step(raw_data)
