@@ -8,7 +8,10 @@ import pickle
 import pandas as pd
 import streamlit as st
 
-from src.config import FEATURE_COLUMNS, MODEL_PATH, NEIGHBORHOODS
+from src.config import DATA_ZIP_PATH, FEATURE_COLUMNS, MODEL_PATH, NEIGHBORHOODS, TARGET_COLUMN
+from src.data_splitter import DataSplitter, SimpleTrainTestSplitStrategy
+from src.ingest_data import DataIngestorFactory
+from src.model_building import ModelBuilder, RandomForestStrategy
 
 # ============================================
 # PAGE CONFIGURATION
@@ -79,11 +82,24 @@ st.markdown(
 
 @st.cache_resource
 def load_model():
-    """Load the fitted scikit-learn Pipeline from trained_model.pkl."""
+    """Load the fitted Pipeline from trained_model.pkl, rebuilding if sklearn versions differ."""
     if os.path.exists(MODEL_PATH):
-        with open(MODEL_PATH, "rb") as f:
-            return pickle.load(f), True
-    return None, False
+        try:
+            with open(MODEL_PATH, "rb") as f:
+                return pickle.load(f), "pickle"
+        except Exception:
+            pass
+
+    if os.path.exists(DATA_ZIP_PATH):
+        df = DataIngestorFactory.get_data_ingestor(".zip").ingest(DATA_ZIP_PATH)
+        df = df[FEATURE_COLUMNS + [TARGET_COLUMN]].dropna(subset=[TARGET_COLUMN]).copy()
+        X_train, _, y_train, _ = DataSplitter(SimpleTrainTestSplitStrategy()).split(
+            df, TARGET_COLUMN
+        )
+        pipeline = ModelBuilder(RandomForestStrategy()).build_model(X_train, y_train)
+        return pipeline, "rebuilt"
+
+    return None, None
 
 
 def build_input_df(
@@ -151,18 +167,22 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("### 💾 Model Status")
 
-model, model_exists = load_model()
+model, load_source = load_model()
+model_exists = model is not None
 
 if model_exists:
-    st.sidebar.success("✅ Loaded fitted pipeline from trained_model.pkl")
+    if load_source == "pickle":
+        st.sidebar.success("✅ Loaded fitted pipeline from trained_model.pkl")
+    else:
+        st.sidebar.success("✅ Fitted unified pipeline for current scikit-learn runtime")
     target_reg = model.named_steps.get("model") if hasattr(model, "named_steps") else None
     inner_reg = getattr(target_reg, "regressor_", None)
     if inner_reg is not None and hasattr(inner_reg, "n_estimators"):
         st.sidebar.info(f"📊 Model: Random Forest ({inner_reg.n_estimators} trees)")
     st.sidebar.info(f"📋 Features: {len(FEATURE_COLUMNS)} raw inputs")
 else:
-    st.sidebar.error("❌ trained_model.pkl not found")
-    st.error("❌ trained_model.pkl not found! Run `python run_pipeline.py` first to train and export the model.")
+    st.sidebar.error("❌ Model and dataset not found")
+    st.error("❌ Could not load trained_model.pkl or data/archive.zip. Run `python run_pipeline.py` first.")
     st.stop()
 
 # ============================================

@@ -23,12 +23,15 @@ class ZipDataIngestor(DataIngestor):
         if not file_path.endswith(".zip"):
             raise ValueError("The provided file is not a .zip file.")
 
-        # Extract the zip file
+        # Extract the zip file into project extracted_data directory
+        extract_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extracted_data"
+        )
         with zipfile.ZipFile(file_path, "r") as zip_ref:
-            zip_ref.extractall("extracted_data")
+            zip_ref.extractall(extract_dir)
 
         # Find the extracted CSV file (assuming there is one CSV file inside the zip)
-        extracted_files = os.listdir("extracted_data")
+        extracted_files = os.listdir(extract_dir)
         csv_files = [f for f in extracted_files if f.endswith(".csv")]
 
         if len(csv_files) == 0:
@@ -37,7 +40,7 @@ class ZipDataIngestor(DataIngestor):
             raise ValueError("Multiple CSV files found. Please specify which one to use.")
 
         # Read the CSV into a DataFrame
-        csv_file_path = os.path.join("extracted_data", csv_files[0])
+        csv_file_path = os.path.join(extract_dir, csv_files[0])
         df = pd.read_csv(csv_file_path)
 
         # Return the DataFrame
