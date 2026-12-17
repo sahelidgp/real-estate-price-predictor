@@ -50,8 +50,8 @@ def run_main(stop_service: bool):
         "Now run \n "
         f"    mlflow ui --backend-store-uri {get_tracking_uri()}\n"
         "To inspect your experiment runs within the mlflow UI.\n"
-        "You can find your runs tracked within the `mlflow_example_pipeline`"
-        "experiment. Here you'll also be able to compare the two runs."
+        "You can find your runs tracked within the `continuous_deployment_pipeline` "
+        "experiment."
     )
 
     # Fetch existing services with the same pipeline name, step name, and model name
@@ -60,7 +60,6 @@ def run_main(stop_service: bool):
         pipeline_step_name="mlflow_model_deployer_step",
     )
 
-# ... (Replace your existing 'if service[0]:' block with this)
     if service:
         print(f"✅ SUCCESS: The MLflow prediction server is active at: {service[0].prediction_url}")
         

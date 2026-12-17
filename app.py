@@ -1,12 +1,12 @@
-# app_complete.py - COMPLETE VERSION with Advanced Features
-# CORRECTLY uses YOUR trained model from trained_model.pkl (NO retraining)
+# app.py - Streamlit Real Estate Price Predictor
+# Uses the pre-trained RandomForestRegressor from trained_model.pkl
 
-import streamlit as st
-import pandas as pd
-import numpy as np
-import pickle
 import os
 from datetime import datetime
+import pickle
+
+import pandas as pd
+import streamlit as st
 
 # ============================================
 # PAGE CONFIGURATION
@@ -134,9 +134,23 @@ else:
     st.sidebar.error("❌ No model found")
     st.stop()
 
-# Define feature columns (adjust based on YOUR model's expected input)
-feature_columns = ['area', 'bedrooms', 'bathrooms', 
-                   'location_Downtown', 'location_Prime Area', 'location_Suburb']
+# Define feature columns expected by trained_model.pkl
+FEATURE_COLUMNS = [
+    'area', 'bedrooms', 'bathrooms',
+    'location_Downtown', 'location_Prime Area', 'location_Suburb',
+]
+
+
+def prepare_input_df(area: int, bedrooms: int, bathrooms: int, location: str) -> pd.DataFrame:
+    """Build a single-row DataFrame matching the trained model's feature schema."""
+    return pd.DataFrame({
+        'area': [area],
+        'bedrooms': [bedrooms],
+        'bathrooms': [bathrooms],
+        'location_Downtown': [1 if location == 'Downtown' else 0],
+        'location_Prime Area': [1 if location == 'Prime Area' else 0],
+        'location_Suburb': [1 if location == 'Suburb' else 0],
+    })[FEATURE_COLUMNS]
 
 # ============================================
 # MAIN INPUT FORM (Two Column Layout)
@@ -200,22 +214,7 @@ with col_btn2:
 # MAKE PREDICTION USING YOUR MODEL
 # ============================================
 if predict_button and model_exists:
-    # Prepare input data
-    input_data = pd.DataFrame({
-        'area': [area],
-        'bedrooms': [bedrooms],
-        'bathrooms': [bathrooms],
-        'location_Downtown': [1 if location == 'Downtown' else 0],
-        'location_Prime Area': [1 if location == 'Prime Area' else 0],
-        'location_Suburb': [1 if location == 'Suburb' else 0]
-    })
-    
-    # Ensure all columns exist
-    for col in feature_columns:
-        if col not in input_data.columns:
-            input_data[col] = 0
-    
-    input_data = input_data[feature_columns]
+    input_data = prepare_input_df(area, bedrooms, bathrooms, location)
     
     # Predict using YOUR model
     try:
@@ -283,18 +282,7 @@ if predict_button and model_exists:
             
             comparison_data = []
             for loc in ['Downtown', 'Prime Area', 'Suburb']:
-                test_data = pd.DataFrame({
-                    'area': [area],
-                    'bedrooms': [bedrooms],
-                    'bathrooms': [bathrooms],
-                    'location_Downtown': [1 if loc == 'Downtown' else 0],
-                    'location_Prime Area': [1 if loc == 'Prime Area' else 0],
-                    'location_Suburb': [1 if loc == 'Suburb' else 0]
-                })
-                for col in feature_columns:
-                    if col not in test_data.columns:
-                        test_data[col] = 0
-                test_data = test_data[feature_columns]
+                test_data = prepare_input_df(area, bedrooms, bathrooms, loc)
                 price = model.predict(test_data)[0]
                 comparison_data.append({"Location": loc, "Price": price})
             
@@ -317,12 +305,8 @@ if predict_button and model_exists:
             st.markdown("Which factors most influence the price?")
             
             # Get feature importances
-            if hasattr(model, 'feature_names_in_'):
-                features = model.feature_names_in_
-                importances = model.feature_importances_
-            else:
-                features = feature_columns
-                importances = [0.4, 0.25, 0.15, 0.1, 0.05, 0.05]  # Estimated if not available
+            features = getattr(model, 'feature_names_in_', FEATURE_COLUMNS)
+            importances = model.feature_importances_
             
             # Create DataFrame
             importance_df = pd.DataFrame({
@@ -349,7 +333,7 @@ st.markdown(
     <div class="footer">
         <p>🏠 <strong>Real Estate Price Predictor</strong> | Built with Streamlit &amp; Random Forest</p>
         <p>📅 {datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
-        <p>💡 <em>Powered by your ZenML trained model</em></p>
+        <p>💡 <em>Powered by trained_model.pkl (Random Forest Regressor)</em></p>
     </div>
     """,
     unsafe_allow_html=True,

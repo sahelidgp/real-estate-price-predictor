@@ -1,181 +1,111 @@
-# 🏠 Real Estate Price Predictor
+# Real Estate Price Predictor
 
 [![Live Demo](https://img.shields.io/badge/Live-Demo-brightgreen)](https://real-estate-price-predictor-1-d5hf.onrender.com)
-[![Python 3.9](https://img.shields.io/badge/python-3.9-blue.svg)](https://www.python.org/)
-[![MLflow](https://img.shields.io/badge/MLflow-Tracking-orange)](https://mlflow.org)
-[![ZenML](https://img.shields.io/badge/ZenML-Pipeline-purple)](https://zenml.io)
-[![Streamlit](https://img.shields.io/badge/Streamlit-Frontend-red)](https://streamlit.io)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-## 🎯 Live Demo
+A real estate price prediction project containing:
 
-**Try the app here:** 👉 [**real-estate-price-predictor-1-d5hf.onrender.com**](https://real-estate-price-predictor-1-d5hf.onrender.com)
+1. **Streamlit Web App (`app.py`)** — interactive frontend using a pre-trained Random Forest Regressor (`trained_model.pkl`) and deployed on Render via `render.yaml`.
+2. **ZenML & MLflow Pipeline (`run_pipeline.py`, `run_deployment.py`)** — end-to-end training, evaluation, and local MLflow deployment pipelines on the Ames Housing dataset (`data/archive.zip`).
+3. **Exploratory Data Analysis (`analysis/`)** — Jupyter notebook (`analysis/EDA.ipynb`) and modular inspection/visualization utilities (`analysis/analyze_src/`).
 
+---
 
-## 📌 Overview
+## Web App (`app.py`)
 
-A **production-grade machine learning system** that predicts real estate prices based on property features (area, bedrooms, bathrooms, location). The project includes:
+The Streamlit application loads the pre-trained `RandomForestRegressor` (`n_estimators=200`, `max_depth=15`) from `trained_model.pkl` and predicts property prices from four inputs:
 
-- ✅ **End-to-end ML pipeline** using ZenML for orchestration
-- ✅ **Experiment tracking** with MLflow (logs parameters, metrics, models)
-- ✅ **Model training** with Random Forest Regressor (R² = 0.92)
-- ✅ **Interactive web app** built with Streamlit
-- ✅ **Live deployment** on Render.com
+- **Area (sq ft)** (`200` – `10,000`)
+- **Bedrooms** (`1` – `10`)
+- **Bathrooms** (`1` – `8`)
+- **Location** (`Downtown`, `Suburb`, `Prime Area`, one-hot encoded as `location_Downtown`, `location_Prime Area`, `location_Suburb`)
 
-## 📊 Model Performance
+### Implemented UI Features
+- Predicted market price and estimated price per sq ft
+- Optional rule-of-thumb factor breakdown (`₹5,000`/sq ft, `₹200,000`/bedroom, `₹150,000`/bathroom, and `+30%` Prime Area / `+15%` Downtown / `+0%` Suburb location premium) displayed alongside the model prediction
+- Optional location comparison bar chart across `Downtown`, `Prime Area`, and `Suburb`
+- Optional feature importance bar chart read from `trained_model.pkl`
 
-After training on 5,000 synthetic property records, the model achieves:
+### Running the Web App Locally
 
-| Metric | Value |
-|--------|-------|
-| **Model** | Random Forest Regressor |
-| **R² Score** | **0.92** |
-| **Mean Absolute Error (MAE)** | ₹4.5 Lakhs |
-| **Training samples** | 4,000 |
-| **Test samples** | 1,000 |
-| **Features used** | Area, bedrooms, bathrooms, location |
+```bash
+git clone https://github.com/sahelidgp/real-estate-price-predictor.git
+cd real-estate-price-predictor
 
-### Feature Importance
-Area ████████████████████ 65%
-
-Location ██████ 18%
-
-Bedrooms ███ 10%
-
-Bathrooms ██ 7%
-
-
-## 🛠️ Tech Stack
-
-| Category | Technology | Purpose |
-|----------|-----------|---------|
-| **ML Framework** | Scikit-learn (Random Forest) | Model training & inference |
-| **ML Pipeline** | ZenML | Pipeline orchestration |
-| **Experiment Tracking** | MLflow | Logging & model registry |
-| **Frontend** | Streamlit | Interactive UI |
-| **Data Processing** | Pandas, NumPy | Data manipulation |
-| **Deployment** | Render.com | Hosting (Python 3.9) |
-| **Version Control** | Git & GitHub | Code management |
-
-## 🚀 How to Run Locally
-
-### Prerequisites
-- Python 3.9 or 3.10
-- Git
-
-### Steps
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/sahelidgp/real-estate-price-predictor.git
-   cd real-estate-price-predictor
-   ```
-2. **Create a virtual environment**
- ```
 python -m venv venv
-source venv/bin/activate      # Linux/Mac
 venv\Scripts\activate         # Windows
+# source venv/bin/activate    # Linux/Mac
 
-```
-3. **Install dependencies**
-```
 pip install -r requirements.txt
-```
-4. **Run the app**
-```
 streamlit run app.py
 ```
-5. **Open browser to** http://localhost:5000
-   
-# 🧠 Training the Model
-The model is trained using a ZenML pipeline. To retrain:
 
+Open your browser to `http://localhost:8501`.
+
+### Render Deployment
+
+`render.yaml` configures Render to install `requirements.txt` (`streamlit`, `pandas`, `numpy`, `scikit-learn`) with Python `3.12.8` and start the app using:
+
+```bash
+streamlit run app.py --server.port $PORT --server.address 0.0.0.0
 ```
-python run_pipeline.py
-```
-This will:
 
-- Generate synthetic training data (or load your own from data/)
+Live demo: [real-estate-price-predictor-1-d5hf.onrender.com](https://real-estate-price-predictor-1-d5hf.onrender.com)
 
-- Preprocess and one‑hot encode location
+---
 
-- Train a Random Forest Regressor
+## Training & Deployment Pipelines (ZenML + MLflow)
 
-- Log parameters & metrics to MLflow (mlruns/)
+The ZenML pipelines operate on the Ames Housing dataset (`data/archive.zip` -> `extracted_data/AmesHousing.csv`).
 
-- Save the best model as trained_model.pkl
+### Training Pipeline (`run_pipeline.py`)
 
-# MLflow Dashboard
-```
+`python run_pipeline.py` executes `ml_pipeline` (`pipelines/training_pipeline.py`):
+
+1. **Data Ingestion** (`steps/data_ingestion_step.py`, `src/ingest_data.py`) — extracts and reads the CSV from `data/archive.zip`.
+2. **Missing Values Handling** (`steps/handle_missing_values_step.py`, `src/handle_missing_values.py`) — fills missing numeric values using column means (`strategy="mean"`).
+3. **Feature Engineering** (`steps/feature_engineering_step.py`, `src/feature_engineering.py`) — applies `np.log1p` transformation to `Gr Liv Area` and `SalePrice`.
+4. **Outlier Detection** (`steps/outlier_detection_step.py`, `src/outlier_detection.py`) — removes numeric rows with Z-score `> 3`.
+5. **Data Splitting** (`steps/data_splitter_step.py`, `src/data_splitter.py`) — 80/20 train-test split (`random_state=42`) on `SalePrice`.
+6. **Model Building** (`steps/model_building_step.py`) — trains a scikit-learn `Pipeline` (`ColumnTransformer` + `LinearRegression`) with MLflow autologging (`mlruns/`).
+7. **Model Evaluation** (`steps/model_evaluator_step.py`, `src/model_evaluator.py`) — computes Mean Squared Error and R-Squared on the test split.
+
+### Deployment & Inference (`run_deployment.py`, `sample_predict.py`)
+
+- `python run_deployment.py` runs `continuous_deployment_pipeline` (which trains via `ml_pipeline` and deploys with `mlflow_model_deployer_step`) followed by `inference_pipeline` (`dynamic_importer` -> `prediction_service_loader` -> `predictor`).
+- `python run_deployment.py --stop-service` stops the active MLflow prediction service.
+- `python sample_predict.py` sends a sample JSON `dataframe_records` POST request to `http://127.0.0.1:8000/invocations`.
+- To inspect logged MLflow runs:
+
+```bash
 mlflow ui
 ```
-Then open http://localhost:5000 to explore logged runs.
 
-# 📁 Project Structure
-```
+> **Note:** `requirements.txt` contains only the dependencies needed for `app.py`. Running `run_pipeline.py`, `run_deployment.py`, or `analysis/EDA.ipynb` additionally requires `zenml`, `mlflow`, `click`, `rich`, `requests`, `matplotlib`, and `seaborn`, with an active ZenML stack configured with an MLflow experiment tracker and model deployer.
+
+---
+
+## Project Structure
+
+```text
 real-estate-price-predictor/
-├── app.py                    # Streamlit frontend + API
-├── trained_model.pkl         # Trained Random Forest model
-├── requirements.txt          # Dependencies
-├── runtime.txt               # Python version (3.9.18)
-├── render.yaml               # Render deployment config
-│
-├── run_pipeline.py           # ZenML training pipeline
-├── pipelines/                # Pipeline definitions
-├── steps/                    # Pipeline steps (data prep, train, eval)
-├── mlruns/                   # MLflow experiment tracking
-├── analysis/                 # EDA notebooks
-├── data/                     # Raw & processed datasets
-├── tests/                    # Unit tests
-└── README.md                 # This file
+├── app.py                        # Streamlit web application
+├── trained_model.pkl             # Pre-trained RandomForestRegressor for app.py
+├── requirements.txt              # Streamlit app dependencies
+├── render.yaml                   # Render deployment configuration
+├── config.yaml                   # ZenML model configuration
+├── run_pipeline.py               # Entrypoint for ZenML training pipeline
+├── run_deployment.py             # Entrypoint for ZenML + MLflow deployment pipeline
+├── sample_predict.py             # Sample HTTP inference client
+├── pipelines/                    # ZenML pipeline definitions
+├── steps/                        # ZenML pipeline steps
+├── src/                          # Data processing, feature engineering, model utilities
+├── data/                         # Zipped Ames Housing dataset (archive.zip)
+├── extracted_data/               # Extracted AmesHousing.csv
+├── analysis/                     # EDA notebook and analysis helpers
+├── explanations/                 # Standalone design pattern examples
+└── mlruns/                       # Local MLflow tracking runs
 ```
-# 🌐 Deployment
-The app is deployed on Render.com using a custom render.yaml configuration and Python 3.9 (to avoid compatibility issues with Python 3.14).
 
-## Deployment steps (automated):
+## Author
 
-- Git push triggers a new build
-
-- Render installs dependencies
-
-- Starts Streamlit with --server.port $PORT
-
-# 📈 Future Improvements
-- Add real‑world dataset (Kaggle: Bangalore / USA housing)
-
-- Include more features: age of property, floor number, proximity to metro
-
-- Implement A/B testing for model versions
-
-- Add user authentication to save search history
-
-- Deploy on a dedicated domain with HTTPS
-
-# 🤝 Contributing
-Contributions, issues, and feature requests are welcome!
-Feel free to check the issues page.
-
-# 📄 License
-Distributed under the MIT License. See LICENSE for more information.
-
-# 👩‍💻 Author
-Saheli Mahanty
-
-GitHub: @sahelidgp
-
-Project Link: https://github.com/sahelidgp/real-estate-price-predictor
-
-Live Demo: https://real-estate-price-predictor-1-d5hf.onrender.com
-
-# 🙏 Acknowledgements
-- [Streamlit](https://streamlit.io/) – amazing frontend framework
-
-- [ZenML](https://www.zenml.io/) – MLOps pipeline orchestration
-
-- [MLflow](https://mlflow.org/) – experiment tracking
-
-- [Render](https://render.com/) – free hosting
-
-
-
-   
+- **Saheli Mahanty** — [@sahelidgp](https://github.com/sahelidgp)

@@ -7,7 +7,7 @@ from steps.handle_missing_values_step import handle_missing_values_step
 from steps.model_building_step import model_building_step
 from steps.model_evaluator_step import model_evaluator_step
 from steps.outlier_detection_step import outlier_detection_step
-from zenml import Model, pipeline, step
+from zenml import Model, pipeline
 
 
 @pipeline(
