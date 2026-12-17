@@ -1,12 +1,14 @@
 # app.py - Streamlit Real Estate Price Predictor
-# Uses the pre-trained RandomForestRegressor from trained_model.pkl
+# Loads the complete fitted scikit-learn Pipeline saved to trained_model.pkl
 
-import os
 from datetime import datetime
+import os
 import pickle
 
 import pandas as pd
 import streamlit as st
+
+from src.config import FEATURE_COLUMNS, MODEL_PATH, NEIGHBORHOODS
 
 # ============================================
 # PAGE CONFIGURATION
@@ -15,13 +17,14 @@ st.set_page_config(
     page_title="Real Estate Price Predictor",
     page_icon="🏠",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
 # ============================================
 # CUSTOM CSS
 # ============================================
-st.markdown("""
+st.markdown(
+    """
 <style>
     .main-header {
         font-size: 2.5rem;
@@ -52,12 +55,6 @@ st.markdown("""
         color: #E0E7FF;
         margin-bottom: 0.5rem;
     }
-    .metric-card {
-        background: #F3F4F6;
-        padding: 1rem;
-        border-radius: 0.5rem;
-        text-align: center;
-    }
     .footer {
         text-align: center;
         color: #9CA3AF;
@@ -66,263 +63,230 @@ st.markdown("""
         font-size: 0.8rem;
     }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 # ============================================
 # HEADER
 # ============================================
 st.markdown('<h1 class="main-header">🏠 Real Estate Price Predictor</h1>', unsafe_allow_html=True)
-st.markdown('<p class="sub-header">Enter property details to get an accurate market price prediction</p>', unsafe_allow_html=True)
+st.markdown(
+    '<p class="sub-header">Ames Housing Market Price Prediction (Unified ML Pipeline)</p>',
+    unsafe_allow_html=True,
+)
+
+
+@st.cache_resource
+def load_model():
+    """Load the fitted scikit-learn Pipeline from trained_model.pkl."""
+    if os.path.exists(MODEL_PATH):
+        with open(MODEL_PATH, "rb") as f:
+            return pickle.load(f), True
+    return None, False
+
+
+def build_input_df(
+    gr_liv_area: int,
+    bedroom_abvgr: int,
+    full_bath: int,
+    overall_qual: int,
+    year_built: int,
+    total_bsmt_sf: int,
+    garage_cars: int,
+    lot_area: int,
+    neighborhood: str,
+) -> pd.DataFrame:
+    """Create a single-row DataFrame matching the fitted pipeline's raw input schema."""
+    return pd.DataFrame(
+        {
+            "Gr Liv Area": [gr_liv_area],
+            "Bedroom AbvGr": [bedroom_abvgr],
+            "Full Bath": [full_bath],
+            "Overall Qual": [overall_qual],
+            "Year Built": [year_built],
+            "Total Bsmt SF": [float(total_bsmt_sf)],
+            "Garage Cars": [float(garage_cars)],
+            "Lot Area": [lot_area],
+            "Neighborhood": [neighborhood],
+        }
+    )[FEATURE_COLUMNS]
+
+
+def get_aggregated_feature_importances(pipeline) -> pd.DataFrame:
+    """Extract feature importances from the fitted pipeline, aggregating one-hot Neighborhood columns."""
+    regressor = getattr(pipeline.named_steps.get("model"), "regressor_", None)
+    preprocessor = pipeline.named_steps.get("preprocessor")
+    if regressor is None or not hasattr(regressor, "feature_importances_") or preprocessor is None:
+        return pd.DataFrame()
+
+    raw_names = preprocessor.get_feature_names_out()
+    importances = regressor.feature_importances_
+    grouped = {}
+    for raw_name, imp in zip(raw_names, importances):
+        clean_name = raw_name.split("__", 1)[-1]
+        base_name = "Neighborhood" if clean_name.startswith("Neighborhood_") else clean_name
+        grouped[base_name] = grouped.get(base_name, 0.0) + float(imp)
+
+    return pd.DataFrame(
+        {"Feature": list(grouped.keys()), "Importance": list(grouped.values())}
+    ).sort_values("Importance", ascending=False)
+
 
 # ============================================
-# SIDEBAR WITH INFO
+# SIDEBAR
 # ============================================
 with st.sidebar:
     st.markdown("### 📊 About This Tool")
-    st.markdown("""
-    This ML model predicts real estate prices based on:
-    - Property area (sq ft)
-    - Number of bedrooms
-    - Number of bathrooms  
-    - Location category
-    
-    **Model:** Random Forest Regressor
-    """)
-    
-    st.markdown("---")
-    st.markdown("### 📈 Price Factors")
-    st.markdown("""
-    - ✅ Area: Most significant factor
-    - ✅ Bedrooms: +₹200K per bedroom
-    - ✅ Bathrooms: +₹150K per bathroom
-    - ✅ Location: Premium for Downtown/Prime
-    """)
-    
+    st.markdown(
+        """
+    Trained on the **Ames Housing dataset** (`2,930` sales records) using the
+    same scikit-learn `Pipeline` exported by `run_pipeline.py`:
+    - Numeric imputation & standard scaling
+    - One-hot encoding for `Neighborhood`
+    - `log1p` / `expm1` target transformation
+    - Random Forest Regressor (`200` trees)
+    """
+    )
     st.markdown("---")
     st.markdown("### 💾 Model Status")
-
-# ============================================
-# LOAD YOUR EXISTING MODEL (NO TRAINING)
-# ============================================
-@st.cache_resource
-def load_model():
-    """LOAD your existing trained model - NO training, NO retraining"""
-    model_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'trained_model.pkl')
-
-    if os.path.exists(model_path):
-        with open(model_path, 'rb') as f:
-            model = pickle.load(f)
-        return model, True
-    else:
-        st.error("❌ trained_model.pkl not found!")
-        st.info("Run your ZenML pipeline first to train the model.")
-        return None, False
 
 model, model_exists = load_model()
 
 if model_exists:
-    st.sidebar.success("✅ Using YOUR trained model from trained_model.pkl")
-    
-    # Show model info
-    if hasattr(model, 'n_estimators'):
-        st.sidebar.info(f"📊 Model: Random Forest with {model.n_estimators} trees")
-    
-    # Try to get feature names from model
-    if hasattr(model, 'feature_names_in_'):
-        st.sidebar.info(f"📋 Features: {len(model.feature_names_in_)} total")
+    st.sidebar.success("✅ Loaded fitted pipeline from trained_model.pkl")
+    target_reg = model.named_steps.get("model") if hasattr(model, "named_steps") else None
+    inner_reg = getattr(target_reg, "regressor_", None)
+    if inner_reg is not None and hasattr(inner_reg, "n_estimators"):
+        st.sidebar.info(f"📊 Model: Random Forest ({inner_reg.n_estimators} trees)")
+    st.sidebar.info(f"📋 Features: {len(FEATURE_COLUMNS)} raw inputs")
 else:
-    st.sidebar.error("❌ No model found")
+    st.sidebar.error("❌ trained_model.pkl not found")
+    st.error("❌ trained_model.pkl not found! Run `python run_pipeline.py` first to train and export the model.")
     st.stop()
 
-# Define feature columns expected by trained_model.pkl
-FEATURE_COLUMNS = [
-    'area', 'bedrooms', 'bathrooms',
-    'location_Downtown', 'location_Prime Area', 'location_Suburb',
-]
-
-
-def prepare_input_df(area: int, bedrooms: int, bathrooms: int, location: str) -> pd.DataFrame:
-    """Build a single-row DataFrame matching the trained model's feature schema."""
-    return pd.DataFrame({
-        'area': [area],
-        'bedrooms': [bedrooms],
-        'bathrooms': [bathrooms],
-        'location_Downtown': [1 if location == 'Downtown' else 0],
-        'location_Prime Area': [1 if location == 'Prime Area' else 0],
-        'location_Suburb': [1 if location == 'Suburb' else 0],
-    })[FEATURE_COLUMNS]
-
 # ============================================
-# MAIN INPUT FORM (Two Column Layout)
+# MAIN INPUT FORM
 # ============================================
-col1, col2 = st.columns(2)
+col1, col2, col3 = st.columns(3)
 
 with col1:
-    st.markdown("### 📏 Property Dimensions")
-    area = st.number_input(
-        "Area (sq ft)", 
-        min_value=200, 
-        max_value=10000, 
-        value=1200,
-        step=100,
-        help="Total built-up area in square feet"
+    st.markdown("### 📏 Living & Lot Size")
+    gr_liv_area = st.number_input(
+        "Above-Ground Living Area (sq ft)",
+        min_value=300,
+        max_value=6000,
+        value=1500,
+        step=50,
     )
-    
-    bedrooms = st.number_input(
-        "Bedrooms", 
-        min_value=1, 
-        max_value=10, 
-        value=2,
-        step=1,
-        help="Number of bedrooms"
+    total_bsmt_sf = st.number_input(
+        "Total Basement Area (sq ft)",
+        min_value=0,
+        max_value=4000,
+        value=900,
+        step=50,
+    )
+    lot_area = st.number_input(
+        "Lot Area (sq ft)",
+        min_value=1000,
+        max_value=100000,
+        value=9500,
+        step=250,
     )
 
 with col2:
-    st.markdown("### 🛁 Amenities")
-    bathrooms = st.number_input(
-        "Bathrooms", 
-        min_value=1, 
-        max_value=8, 
-        value=2,
-        step=1,
-        help="Number of bathrooms"
-    )
-    
-    location = st.selectbox(
-        "Location", 
-        ["Downtown", "Suburb", "Prime Area"],
-        help="Property location category"
+    st.markdown("### 🛏️ Rooms & Parking")
+    bedroom_abvgr = st.number_input("Bedrooms", min_value=0, max_value=8, value=3, step=1)
+    full_bath = st.number_input("Full Bathrooms", min_value=0, max_value=5, value=2, step=1)
+    garage_cars = st.number_input("Garage Capacity (cars)", min_value=0, max_value=5, value=2, step=1)
+
+with col3:
+    st.markdown("### 🏗️ Quality & Location")
+    overall_qual = st.slider("Overall Quality (1–10)", min_value=1, max_value=10, value=6)
+    year_built = st.number_input("Year Built", min_value=1872, max_value=2010, value=1995, step=1)
+    neighborhood = st.selectbox(
+        "Neighborhood",
+        NEIGHBORHOODS,
+        index=NEIGHBORHOODS.index("CollgCr"),
     )
 
 # ============================================
-# ADVANCED OPTIONS (Expandable)
+# OPTIONS
 # ============================================
-with st.expander("🔧 Advanced Options"):
-    show_breakdown = st.checkbox("Show price breakdown", value=True)
-    compare_locations = st.checkbox("Compare across locations", value=False)
-    show_feature_importance = st.checkbox("Show feature importance", value=False)
+with st.expander("🔧 Analysis Options"):
+    compare_neighborhoods = st.checkbox("Compare across neighborhoods", value=True)
+    show_feature_importance = st.checkbox("Show feature importance", value=True)
 
-# ============================================
-# PREDICTION BUTTON
-# ============================================
 st.markdown("---")
-col_btn1, col_btn2, col_btn3 = st.columns([1, 2, 1])
-with col_btn2:
+_, col_btn, _ = st.columns([1, 2, 1])
+with col_btn:
     predict_button = st.button("🔮 Predict Price", use_container_width=True, type="primary")
 
 # ============================================
-# MAKE PREDICTION USING YOUR MODEL
+# PREDICTION
 # ============================================
 if predict_button and model_exists:
-    input_data = prepare_input_df(area, bedrooms, bathrooms, location)
-    
-    # Predict using YOUR model
+    input_data = build_input_df(
+        gr_liv_area,
+        bedroom_abvgr,
+        full_bath,
+        overall_qual,
+        year_built,
+        total_bsmt_sf,
+        garage_cars,
+        lot_area,
+        neighborhood,
+    )
+
     try:
-        prediction = model.predict(input_data)[0]
-        
-        # Display prediction in fancy box
+        prediction = float(model.predict(input_data)[0])
+        price_per_sqft = prediction / gr_liv_area
+
         st.markdown("---")
-        price_per_sqft = prediction / area
         st.markdown(
             f"""
             <div class="prediction-box">
-                <p class="prediction-label">🏠 Estimated Market Price</p>
-                <p class="prediction-price">₹{prediction:,.2f}</p>
-                <p style="color: #E0E7FF; text-align: center; margin-bottom: 0;">≈ ₹{price_per_sqft:,.0f} per sq ft</p>
+                <p class="prediction-label">🏠 Estimated Sale Price ({neighborhood})</p>
+                <p class="prediction-price">&#36;{prediction:,.2f}</p>
+                <p style="color: #E0E7FF; text-align: center; margin-bottom: 0;">≈ &#36;{price_per_sqft:,.0f} per sq ft</p>
             </div>
             """,
             unsafe_allow_html=True,
         )
-        
-        # ============================================
-        # PRICE BREAKDOWN (ADVANCED FEATURE)
-        # ============================================
-        if show_breakdown:
-            st.markdown("### 📊 Price Breakdown")
-            
-            col_a, col_b, col_c = st.columns(3)
-            
-            with col_a:
-                area_contribution = area * 5000
-                st.metric("Area Contribution", f"₹{area_contribution:,.0f}", 
-                         help=f"{area} sq ft × ₹5,000 (base rate)")
-            
-            with col_b:
-                bedroom_contribution = bedrooms * 200000
-                st.metric("Bedroom Value", f"₹{bedroom_contribution:,.0f}",
-                         help=f"{bedrooms} bedrooms × ₹200,000")
-            
-            with col_c:
-                bathroom_contribution = bathrooms * 150000
-                st.metric("Bathroom Value", f"₹{bathroom_contribution:,.0f}",
-                         help=f"{bathrooms} bathrooms × ₹150,000")
-            
-            location_premium = {
-                'Prime Area': 0.3,
-                'Downtown': 0.15,
-                'Suburb': 0.0
-            }
-            premium_percent = location_premium[location]
-            base_total = area_contribution + bedroom_contribution + bathroom_contribution
-            premium_amount = base_total * premium_percent
-            
-            st.info(f"📍 **Location Premium ({location}):** +{premium_percent*100:.0f}% (₹{premium_amount:,.0f})")
-            
-            # Total from breakdown
-            breakdown_total = base_total + premium_amount
-            st.success(f"💰 **Total from breakdown:** ₹{breakdown_total:,.2f}")
-            st.caption(f"(Model prediction: ₹{prediction:,.2f})")
-        
-        # ============================================
-        # LOCATION COMPARISON (ADVANCED FEATURE)
-        # ============================================
-        if compare_locations:
-            st.markdown("### 📍 Location Comparison")
-            st.markdown("How price changes with different locations (same property):")
-            
-            comparison_data = []
-            for loc in ['Downtown', 'Prime Area', 'Suburb']:
-                test_data = prepare_input_df(area, bedrooms, bathrooms, loc)
-                price = model.predict(test_data)[0]
-                comparison_data.append({"Location": loc, "Price": price})
-            
-            comp_df = pd.DataFrame(comparison_data)
-            st.bar_chart(comp_df.set_index('Location'))
-            
-            # Show percentage difference
-            base_price = comp_df[comp_df['Location'] == 'Suburb']['Price'].values[0]
-            if base_price != 0:
-                for loc in ['Downtown', 'Prime Area']:
-                    loc_price = comp_df[comp_df['Location'] == loc]['Price'].values[0]
-                    diff_percent = ((loc_price - base_price) / base_price) * 100
-                    st.caption(f"📍 {loc}: {diff_percent:+.0f}% vs Suburb")
-        
-        # ============================================
-        # FEATURE IMPORTANCE (ADVANCED FEATURE)
-        # ============================================
-        if show_feature_importance and hasattr(model, 'feature_importances_'):
-            st.markdown("### 🌳 Feature Importance")
-            st.markdown("Which factors most influence the price?")
-            
-            # Get feature importances
-            features = getattr(model, 'feature_names_in_', FEATURE_COLUMNS)
-            importances = model.feature_importances_
-            
-            # Create DataFrame
-            importance_df = pd.DataFrame({
-                'Feature': features,
-                'Importance': importances
-            }).sort_values('Importance', ascending=False)
-            
-            # Display bar chart
-            st.bar_chart(importance_df.set_index('Feature'))
-            
-            # Add explanation
-            st.caption("Higher importance = greater impact on price prediction")
-            
+
+        if compare_neighborhoods:
+            st.markdown("### 📍 Neighborhood Comparison")
+            st.markdown("Estimated price for the same property across selected Ames neighborhoods:")
+            sample_neighborhoods = sorted(
+                set(["OldTown", "Edwards", "NAmes", "CollgCr", "Gilbert", "Somerst", "NridgHt", "NoRidge", neighborhood])
+            )
+            comparison_rows = []
+            for nb in sample_neighborhoods:
+                nb_df = build_input_df(
+                    gr_liv_area,
+                    bedroom_abvgr,
+                    full_bath,
+                    overall_qual,
+                    year_built,
+                    total_bsmt_sf,
+                    garage_cars,
+                    lot_area,
+                    nb,
+                )
+                comparison_rows.append({"Neighborhood": nb, "Predicted Price ($)": float(model.predict(nb_df)[0])})
+
+            comp_df = pd.DataFrame(comparison_rows).sort_values("Predicted Price ($)", ascending=False)
+            st.bar_chart(comp_df.set_index("Neighborhood"))
+
+        if show_feature_importance:
+            importance_df = get_aggregated_feature_importances(model)
+            if not importance_df.empty:
+                st.markdown("### 🌳 Feature Importance")
+                st.bar_chart(importance_df.set_index("Feature"))
+                st.caption("Feature importances extracted directly from the fitted Random Forest pipeline.")
+
     except Exception as e:
         st.error(f"Prediction error: {e}")
-        st.info("Make sure your model's feature format matches the input data")
 
 # ============================================
 # FOOTER
@@ -331,9 +295,8 @@ st.markdown("---")
 st.markdown(
     f"""
     <div class="footer">
-        <p>🏠 <strong>Real Estate Price Predictor</strong> | Built with Streamlit &amp; Random Forest</p>
+        <p>🏠 <strong>Real Estate Price Predictor</strong> | Ames Housing Dataset &amp; Unified Scikit-Learn Pipeline</p>
         <p>📅 {datetime.now().strftime('%Y-%m-%d %H:%M')}</p>
-        <p>💡 <em>Powered by trained_model.pkl (Random Forest Regressor)</em></p>
     </div>
     """,
     unsafe_allow_html=True,

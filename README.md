@@ -2,30 +2,42 @@
 
 [![Live Demo](https://img.shields.io/badge/Live-Demo-brightgreen)](https://real-estate-price-predictor-1-d5hf.onrender.com)
 
-A real estate price prediction project containing:
-
-1. **Streamlit Web App (`app.py`)** — interactive frontend using a pre-trained Random Forest Regressor (`trained_model.pkl`) and deployed on Render via `render.yaml`.
-2. **ZenML & MLflow Pipeline (`run_pipeline.py`, `run_deployment.py`)** — end-to-end training, evaluation, and local MLflow deployment pipelines on the Ames Housing dataset (`data/archive.zip`).
-3. **Exploratory Data Analysis (`analysis/`)** — Jupyter notebook (`analysis/EDA.ipynb`) and modular inspection/visualization utilities (`analysis/analyze_src/`).
+An end-to-end real estate price prediction project unified around the **Ames Housing dataset** (`data/archive.zip` / `extracted_data/AmesHousing.csv`). Both the training pipeline and the Streamlit web app use the same feature schema, preprocessing pipeline, `log1p`/`expm1` target transformation, and saved `trained_model.pkl` artifact.
 
 ---
 
-## Web App (`app.py`)
+## Model & Benchmark Results
 
-The Streamlit application loads the pre-trained `RandomForestRegressor` (`n_estimators=200`, `max_depth=15`) from `trained_model.pkl` and predicts property prices from four inputs:
+Trained and evaluated on an 80/20 split of all `2,930` records from `AmesHousing.csv` (`2,344` training samples, `586` held-out test samples) using `python run_pipeline.py`:
 
-- **Area (sq ft)** (`200` – `10,000`)
-- **Bedrooms** (`1` – `10`)
-- **Bathrooms** (`1` – `8`)
-- **Location** (`Downtown`, `Suburb`, `Prime Area`, one-hot encoded as `location_Downtown`, `location_Prime Area`, `location_Suburb`)
+| Model | MAE (USD) | RMSE (USD) | R² |
+|-------|-----------|------------|----|
+| **Linear Regression** (`log1p`/`expm1` target) | \$19,707.43 | \$35,801.76 | 0.8401 |
+| **Random Forest Regressor** (`n_estimators=200`, `max_depth=15`, `log1p`/`expm1` target) | **\$18,038.91** | **\$28,931.48** | **0.8956** |
 
-### Implemented UI Features
-- Predicted market price and estimated price per sq ft
-- Optional rule-of-thumb factor breakdown (`₹5,000`/sq ft, `₹200,000`/bedroom, `₹150,000`/bathroom, and `+30%` Prime Area / `+15%` Downtown / `+0%` Suburb location premium) displayed alongside the model prediction
-- Optional location comparison bar chart across `Downtown`, `Prime Area`, and `Suburb`
-- Optional feature importance bar chart read from `trained_model.pkl`
+`run_pipeline.py` trains and compares both models, selects the higher-scoring `RandomForestRegressor` pipeline, and saves the complete fitted scikit-learn `Pipeline` (`ColumnTransformer` + `TransformedTargetRegressor`) to `trained_model.pkl`.
 
-### Running the Web App Locally
+### Unified Feature Schema (`src/config.py`)
+
+Both training and inference expect the same 9 raw features (target: `SalePrice` in USD):
+
+- **Numeric (`SimpleImputer(strategy="median")` + `StandardScaler`):** `Gr Liv Area`, `Bedroom AbvGr`, `Full Bath`, `Overall Qual`, `Year Built`, `Total Bsmt SF`, `Garage Cars`, `Lot Area`
+- **Categorical (`SimpleImputer(strategy="most_frequent")` + `OneHotEncoder(handle_unknown="ignore")`):** `Neighborhood` (28 Ames neighborhoods)
+
+Because `TransformedTargetRegressor(func=np.log1p, inverse_func=np.expm1)` is part of the saved `Pipeline`, `model.predict(...)` automatically returns predictions in actual USD without manual log/inverse-log conversions.
+
+---
+
+## Streamlit Web App (`app.py`)
+
+`app.py` loads the exact fitted `Pipeline` from `trained_model.pkl` and provides:
+
+- Interactive property inputs for all 9 Ames Housing features
+- Predicted sale price (`$`) and price per sq ft (`$/sq ft`)
+- Neighborhood comparison chart across Ames neighborhoods using `model.predict`
+- Aggregated feature importance chart extracted from the fitted Random Forest inside `trained_model.pkl`
+
+### Run Locally
 
 ```bash
 git clone https://github.com/sahelidgp/real-estate-price-predictor.git
@@ -39,11 +51,11 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Open your browser to `http://localhost:8501`.
+Open `http://localhost:8501` in your browser.
 
 ### Render Deployment
 
-`render.yaml` configures Render to install `requirements.txt` (`streamlit`, `pandas`, `numpy`, `scikit-learn`) with Python `3.12.8` and start the app using:
+`render.yaml` installs `requirements.txt` (`streamlit`, `pandas`, `numpy`, `scikit-learn`) on Python `3.12.8` and runs:
 
 ```bash
 streamlit run app.py --server.port $PORT --server.address 0.0.0.0
@@ -53,34 +65,25 @@ Live demo: [real-estate-price-predictor-1-d5hf.onrender.com](https://real-estate
 
 ---
 
-## Training & Deployment Pipelines (ZenML + MLflow)
+## Training & Deployment Pipelines
 
-The ZenML pipelines operate on the Ames Housing dataset (`data/archive.zip` -> `extracted_data/AmesHousing.csv`).
-
-### Training Pipeline (`run_pipeline.py`)
-
-`python run_pipeline.py` executes `ml_pipeline` (`pipelines/training_pipeline.py`):
-
-1. **Data Ingestion** (`steps/data_ingestion_step.py`, `src/ingest_data.py`) — extracts and reads the CSV from `data/archive.zip`.
-2. **Missing Values Handling** (`steps/handle_missing_values_step.py`, `src/handle_missing_values.py`) — fills missing numeric values using column means (`strategy="mean"`).
-3. **Feature Engineering** (`steps/feature_engineering_step.py`, `src/feature_engineering.py`) — applies `np.log1p` transformation to `Gr Liv Area` and `SalePrice`.
-4. **Outlier Detection** (`steps/outlier_detection_step.py`, `src/outlier_detection.py`) — removes numeric rows with Z-score `> 3`.
-5. **Data Splitting** (`steps/data_splitter_step.py`, `src/data_splitter.py`) — 80/20 train-test split (`random_state=42`) on `SalePrice`.
-6. **Model Building** (`steps/model_building_step.py`) — trains a scikit-learn `Pipeline` (`ColumnTransformer` + `LinearRegression`) with MLflow autologging (`mlruns/`).
-7. **Model Evaluation** (`steps/model_evaluator_step.py`, `src/model_evaluator.py`) — computes Mean Squared Error and R-Squared on the test split.
-
-### Deployment & Inference (`run_deployment.py`, `sample_predict.py`)
-
-- `python run_deployment.py` runs `continuous_deployment_pipeline` (which trains via `ml_pipeline` and deploys with `mlflow_model_deployer_step`) followed by `inference_pipeline` (`dynamic_importer` -> `prediction_service_loader` -> `predictor`).
-- `python run_deployment.py --stop-service` stops the active MLflow prediction service.
-- `python sample_predict.py` sends a sample JSON `dataframe_records` POST request to `http://127.0.0.1:8000/invocations`.
-- To inspect logged MLflow runs:
+### Reproducing `trained_model.pkl` (`run_pipeline.py`)
 
 ```bash
-mlflow ui
+python run_pipeline.py
 ```
 
-> **Note:** `requirements.txt` contains only the dependencies needed for `app.py`. Running `run_pipeline.py`, `run_deployment.py`, or `analysis/EDA.ipynb` additionally requires `zenml`, `mlflow`, `click`, `rich`, `requests`, `matplotlib`, and `seaborn`, with an active ZenML stack configured with an MLflow experiment tracker and model deployer.
+- When **ZenML & MLflow** are installed and configured, `run_pipeline.py` runs the ZenML `ml_pipeline` (`pipelines/training_pipeline.py`) and logs runs to `mlruns/`.
+- When **ZenML/MLflow** are not installed (or with `python run_pipeline.py --local`), it runs the exact same `src/` ingestion, splitting, training, comparison, and evaluation steps locally and exports `trained_model.pkl`.
+
+### MLflow Serving & Sample Inference (`run_deployment.py`, `sample_predict.py`)
+
+- `python run_deployment.py` runs `continuous_deployment_pipeline` and `inference_pipeline` (`pipelines/deployment_pipeline.py`) using ZenML + MLflow.
+- `python run_deployment.py --stop-service` stops the running MLflow prediction service.
+- `python sample_predict.py` sends a sample `dataframe_records` JSON request with the 9 unified features to `http://127.0.0.1:8000/invocations`.
+- `mlflow ui` launches the MLflow UI at `http://localhost:5000`.
+
+> **Note:** `requirements.txt` keeps deployment lightweight for Streamlit/Render. Running ZenML orchestration, MLflow serving, or `analysis/EDA.ipynb` additionally requires `zenml`, `mlflow`, `click`, `rich`, `requests`, `matplotlib`, and `seaborn`.
 
 ---
 
@@ -88,22 +91,22 @@ mlflow ui
 
 ```text
 real-estate-price-predictor/
-├── app.py                        # Streamlit web application
-├── trained_model.pkl             # Pre-trained RandomForestRegressor for app.py
+├── app.py                        # Streamlit app loading trained_model.pkl
+├── trained_model.pkl             # Complete fitted Pipeline (ColumnTransformer + RandomForest)
 ├── requirements.txt              # Streamlit app dependencies
 ├── render.yaml                   # Render deployment configuration
 ├── config.yaml                   # ZenML model configuration
-├── run_pipeline.py               # Entrypoint for ZenML training pipeline
-├── run_deployment.py             # Entrypoint for ZenML + MLflow deployment pipeline
-├── sample_predict.py             # Sample HTTP inference client
-├── pipelines/                    # ZenML pipeline definitions
+├── run_pipeline.py               # Training entrypoint (ZenML or local fallback)
+├── run_deployment.py             # ZenML + MLflow deployment entrypoint
+├── sample_predict.py             # Sample HTTP inference script
+├── pipelines/                    # ZenML training and deployment pipelines
 ├── steps/                        # ZenML pipeline steps
-├── src/                          # Data processing, feature engineering, model utilities
+├── src/                          # Shared config, ingestion, preprocessing, model & evaluation modules
 ├── data/                         # Zipped Ames Housing dataset (archive.zip)
 ├── extracted_data/               # Extracted AmesHousing.csv
-├── analysis/                     # EDA notebook and analysis helpers
+├── analysis/                     # EDA notebook and analysis utilities
 ├── explanations/                 # Standalone design pattern examples
-└── mlruns/                       # Local MLflow tracking runs
+└── mlruns/                       # Local MLflow tracking directory
 ```
 
 ## Author

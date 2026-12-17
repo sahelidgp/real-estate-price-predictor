@@ -11,38 +11,14 @@ from zenml import step
 def model_evaluator_step(
     trained_model: Pipeline, X_test: pd.DataFrame, y_test: pd.Series
 ) -> Tuple[dict, float]:
-    """
-    Evaluates the trained model using ModelEvaluator and RegressionModelEvaluationStrategy.
-
-    Parameters:
-    trained_model (Pipeline): The trained pipeline containing the model and preprocessing steps.
-    X_test (pd.DataFrame): The test data features.
-    y_test (pd.Series): The test data labels/target.
-
-    Returns:
-    dict: A dictionary containing evaluation metrics.
-    """
-    # Ensure the inputs are of the correct type
+    """Evaluates the complete fitted pipeline directly on raw X_test and actual y_test."""
     if not isinstance(X_test, pd.DataFrame):
         raise TypeError("X_test must be a pandas DataFrame.")
     if not isinstance(y_test, pd.Series):
         raise TypeError("y_test must be a pandas Series.")
 
-    logging.info("Applying the same preprocessing to the test data.")
-
-    # Apply the preprocessing and model prediction
-    X_test_processed = trained_model.named_steps["preprocessor"].transform(X_test)
-
-    # Initialize the evaluator with the regression strategy
     evaluator = ModelEvaluator(strategy=RegressionModelEvaluationStrategy())
-
-    # Perform the evaluation
-    evaluation_metrics = evaluator.evaluate(
-        trained_model.named_steps["model"], X_test_processed, y_test
-    )
-
-    # Ensure that the evaluation metrics are returned as a dictionary
-    if not isinstance(evaluation_metrics, dict):
-        raise ValueError("Evaluation metrics must be returned as a dictionary.")
-    mse = evaluation_metrics.get("Mean Squared Error", None)
-    return evaluation_metrics, mse
+    evaluation_metrics = evaluator.evaluate(trained_model, X_test, y_test)
+    r2 = float(evaluation_metrics["R-Squared"])
+    logging.info(f"Evaluation metrics: {evaluation_metrics}")
+    return evaluation_metrics, r2

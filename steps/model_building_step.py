@@ -1,104 +1,54 @@
 import logging
+import pickle
 from typing import Annotated
 
 import mlflow
 import pandas as pd
-from sklearn.base import RegressorMixin
-from sklearn.compose import ColumnTransformer
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LinearRegression
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder
-from zenml import ArtifactConfig, step
+from src.config import MODEL_PATH
+from src.model_building import LinearRegressionStrategy, ModelBuilder, RandomForestStrategy
+from zenml import ArtifactConfig, Model, step
 from zenml.client import Client
 
-# Get the active experiment tracker from ZenML
 experiment_tracker = Client().active_stack.experiment_tracker
 experiment_tracker_name = experiment_tracker.name if experiment_tracker else None
-from zenml import Model
 
 model = Model(
     name="prices_predictor",
     version=None,
     license="Apache 2.0",
-    description="Price prediction model for houses.",
+    description="Price prediction model for houses (Ames Housing).",
 )
 
 
 @step(enable_cache=False, experiment_tracker=experiment_tracker_name, model=model)
 def model_building_step(
-    X_train: pd.DataFrame, y_train: pd.Series
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    model_type: str = "random_forest",
+    export_path: str = MODEL_PATH,
 ) -> Annotated[Pipeline, ArtifactConfig(name="sklearn_pipeline", is_model_artifact=True)]:
-    """
-    Builds and trains a Linear Regression model using scikit-learn wrapped in a pipeline.
+    """Build and train the unified preprocessing + regression pipeline."""
+    strategies = {
+        "random_forest": RandomForestStrategy(),
+        "linear_regression": LinearRegressionStrategy(),
+    }
+    if model_type not in strategies:
+        raise ValueError(f"Unsupported model_type: {model_type}. Expected one of {list(strategies)}.")
 
-    Parameters:
-    X_train (pd.DataFrame): The training data features.
-    y_train (pd.Series): The training data labels/target.
+    builder = ModelBuilder(strategies[model_type])
 
-    Returns:
-    Pipeline: The trained scikit-learn pipeline including preprocessing and the Linear Regression model.
-    """
-    # Ensure the inputs are of the correct type
-    if not isinstance(X_train, pd.DataFrame):
-        raise TypeError("X_train must be a pandas DataFrame.")
-    if not isinstance(y_train, pd.Series):
-        raise TypeError("y_train must be a pandas Series.")
-
-    # Identify categorical and numerical columns
-    categorical_cols = X_train.select_dtypes(exclude="number").columns
-    numerical_cols = X_train.select_dtypes(include="number").columns
-
-    logging.info(f"Categorical columns: {categorical_cols.tolist()}")
-    logging.info(f"Numerical columns: {numerical_cols.tolist()}")
-
-    # Define preprocessing for categorical and numerical features
-    numerical_transformer = SimpleImputer(strategy="mean")
-    categorical_transformer = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="most_frequent")),
-            ("onehot", OneHotEncoder(handle_unknown="ignore")),
-        ]
-    )
-
-    # Bundle preprocessing for numerical and categorical data
-    preprocessor = ColumnTransformer(
-        transformers=[
-            ("num", numerical_transformer, numerical_cols),
-            ("cat", categorical_transformer, categorical_cols),
-        ]
-    )
-
-    # Define the model training pipeline
-    pipeline = Pipeline(steps=[("preprocessor", preprocessor), ("model", LinearRegression())])
-
-    # Start an MLflow run to log the model training process
     if not mlflow.active_run():
-        mlflow.start_run()  # Start a new MLflow run if there isn't one active
+        mlflow.start_run()
 
     try:
-        # Enable autologging for scikit-learn to automatically capture model metrics, parameters, and artifacts
         mlflow.sklearn.autolog()
-
-        logging.info("Building and training the Linear Regression model.")
-        pipeline.fit(X_train, y_train)
-        logging.info("Model training completed.")
-
-        # Log the columns that the model expects
-        expected_columns = numerical_cols.tolist()
-        if len(categorical_cols) > 0:
-            onehot_encoder = (
-                pipeline.named_steps["preprocessor"].named_transformers_["cat"].named_steps["onehot"]
-            )
-            expected_columns += list(onehot_encoder.get_feature_names_out(categorical_cols))
-        logging.info(f"Model expects the following columns: {expected_columns}")
-
-    except Exception as e:
-        logging.error(f"Error during model training: {e}")
-        raise e
-
+        pipeline = builder.build_model(X_train, y_train)
+        if export_path:
+            with open(export_path, "wb") as f:
+                pickle.dump(pipeline, f)
+            logging.info(f"Saved trained pipeline to {export_path}")
     finally:
-        # End the MLflow run
         mlflow.end_run()
 
     return pipeline
