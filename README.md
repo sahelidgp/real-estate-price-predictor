@@ -105,9 +105,10 @@ real-estate-price-predictor/
 ├── data/                         # Zipped Ames Housing dataset (archive.zip)
 ├── extracted_data/               # Extracted AmesHousing.csv
 ├── analysis/                     # EDA notebook and analysis utilities
-├── explanations/                 # Standalone design pattern examples
-└── mlruns/                       # Local MLflow tracking directory
+└── explanations/                 # Standalone design pattern examples
 ```
+
+*(Running with MLflow creates a local `mlruns/` tracking directory, which is gitignored.)*
 
 ## Author
 
